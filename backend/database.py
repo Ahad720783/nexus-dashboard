@@ -5,11 +5,34 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 from .config import DATABASE_URL, build_database_url
 
 
+# def create_db_engine(url: Union[str, URL, None] = None):
+#     target_url = build_database_url() if url is None else url
+#     parsed = make_url(target_url) if isinstance(target_url, str) else target_url
+#     connect_args = {"check_same_thread": False} if parsed.drivername.startswith("sqlite") else {}
+#     return create_engine(parsed, pool_pre_ping=True, connect_args=connect_args)
+
 def create_db_engine(url: Union[str, URL, None] = None):
+    import os
+
     target_url = build_database_url() if url is None else url
     parsed = make_url(target_url) if isinstance(target_url, str) else target_url
-    connect_args = {"check_same_thread": False} if parsed.drivername.startswith("sqlite") else {}
-    return create_engine(parsed, pool_pre_ping=True, connect_args=connect_args)
+
+    connect_args = {}
+
+    if parsed.drivername.startswith("sqlite"):
+        connect_args["check_same_thread"] = False
+
+    elif parsed.drivername.startswith("mysql+pymysql"):
+        ca_path = os.getenv("DB_SSL_CA")
+        if ca_path:
+            connect_args["ssl"] = {"ca": ca_path}
+
+    return create_engine(
+        parsed,
+        pool_pre_ping=True,
+        connect_args=connect_args
+    )
+
 
 
 def verify_db_connection(target_engine=None) -> None:
