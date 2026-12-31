@@ -30,6 +30,7 @@ def create_db_engine(url: Union[str, URL, None] = None):
     return create_engine(
         parsed,
         pool_pre_ping=True,
+        pool_recycle=300,
         connect_args=connect_args
     )
 
