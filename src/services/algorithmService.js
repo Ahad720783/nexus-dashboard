@@ -1,23 +1,9 @@
-import { API_BASE_URL } from './api';
+import { API_BASE_URL, apiClient } from './api';
 
 const MAX_CLIENT_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 const ALLOWED_EXTENSIONS = ['pdf', 'docx', 'txt'];
 
 export const algorithmService = {
-  /**
-   * Validates an uploaded algorithm research paper document
-   * against the backend validation endpoint.
-   *
-   * @param {File} file
-   * @returns {Promise<{
-   *   accepted: boolean,
-   *   filename: string,
-   *   detected_algorithms: string[],
-   *   reason: string,
-   *   evidence: string[],
-   *   extracted_text_length: number
-   * }>}
-   */
   async validateFile(file) {
     if (!file) {
       return {
@@ -30,7 +16,6 @@ export const algorithmService = {
       };
     }
 
-    // Client-side quick extension check
     const ext = file.name.split('.').pop()?.toLowerCase() || '';
     if (!ALLOWED_EXTENSIONS.includes(ext)) {
       return {
@@ -43,7 +28,6 @@ export const algorithmService = {
       };
     }
 
-    // Client-side quick size check
     if (file.size > MAX_CLIENT_FILE_SIZE) {
       const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
       return {
@@ -76,7 +60,7 @@ export const algorithmService = {
             errMessage = errData.detail;
           }
         } catch (_) {
-          // Keep generic error message if JSON parsing fails
+          // ignore
         }
         return {
           accepted: false,
@@ -99,6 +83,57 @@ export const algorithmService = {
         extracted_text_length: 0,
       };
     }
+  },
+
+  async uploadPaper(file, metadata = {}) {
+    const formData = new FormData();
+    formData.append('file', file);
+    if (metadata.title) formData.append('title', metadata.title);
+    if (metadata.shortCode) formData.append('short_code', metadata.shortCode);
+    if (metadata.category) formData.append('category', metadata.category);
+    if (metadata.description) formData.append('description', metadata.description);
+    if (metadata.manualEquations) formData.append('manual_equations', metadata.manualEquations);
+    return apiClient.upload('/api/papers/upload', formData);
+  },
+
+  async createManualPaper(payload) {
+    return apiClient.post('/api/papers/manual', payload);
+  },
+
+  async getPaper(paperId) {
+    return apiClient.get(`/api/papers/${paperId}`);
+  },
+
+  async listPapers() {
+    return apiClient.get('/api/papers');
+  },
+
+  async updatePaperEquations(paperId, equations) {
+    return apiClient.put(`/api/papers/${paperId}/equations`, equations);
+  },
+
+  async getReferenceAlgorithms() {
+    return apiClient.get('/api/papers/references');
+  },
+
+  async comparePapers(payload) {
+    return apiClient.post('/api/analysis/compare', payload);
+  },
+
+  async getAnalysisResult(reportId) {
+    return apiClient.get(`/api/analysis/results/${reportId}`);
+  },
+
+  async updateAnalysisResult(reportId, payload) {
+    return apiClient.patch(`/api/analysis/results/${reportId}`, payload);
+  },
+
+  async getAnalysisHistory(params = {}) {
+    const query = new URLSearchParams();
+    if (params.category) query.set('category', params.category);
+    if (params.reference) query.set('reference', params.reference);
+    const qs = query.toString();
+    return apiClient.get(`/api/analysis/history${qs ? `?${qs}` : ''}`);
   },
 };
 

@@ -1,166 +1,132 @@
-# Nexus Admin - Enterprise SaaS Frontend Application
+# MetaEquiv — Automatic Equivalence Detection and Novelty Evaluation of Nature-Inspired Metaheuristic Optimization Algorithms
 
-A production-grade, highly responsive administrative SaaS frontend built with **React (JavaScript) + Vite + Tailwind CSS + React Router + Lucide Icons**.
-
-The application currently operates on a decoupled **Mock Data & Service Layer**, engineered so that a real backend REST or GraphQL API can be connected seamlessly by updating the service files without redesigning or rewriting any UI components.
+MetaEquiv is a research-oriented full-stack application for extracting mathematical update equations from optimization papers, normalizing them symbolically with **SymPy**, analyzing 12 algorithmic structural dimensions, computing transparent weighted similarity scores, evaluating evidence-based novelty, and persisting all analyses in **MySQL**.
 
 ---
 
-## 🚀 Quick Start
+## 1. Project Architecture
 
-### Prerequisites
-- Node.js (v18+)
-- npm (v9+)
+- **Frontend (`src/`)**: React 18 + Vite + Tailwind CSS + React Router v6 + Lucide Icons.
+  - Preserves a clean academic dashboard UI across Sign-In, Overview Dashboard, Add Algorithm (PDF/DOCX/TXT upload or manual equation entry), Equation Representation, Structural Features, Comparison Matrix, Equivalence Result, Novelty Evaluation, Detailed Report, History, and Reference Library.
+- **Backend (`backend/`)**: FastAPI + SQLAlchemy 2.0 + Alembic + PyMySQL + PyMuPDF + SymPy.
+  - `backend/engine/extractor.py`: Extracts text, LaTeX/plain-text equations, numbering, context, and operators from PDF, DOCX, and TXT using PyMuPDF (`pymupdf`), with optional Tesseract OCR fallback (`pytesseract`) for scanned PDFs.
+  - `backend/engine/normalizer.py`: Parses equations into SymPy expressions, classifies symbol roles, normalizes variables/parameters to canonical forms, checks algebraic equivalence up to variable/parameter renaming, and computes SymPy AST structural similarity.
+  - `backend/engine/structural.py`: Extracts 12 algorithmic structural dimensions (position update, velocity update, initialization, search operators, exploration, exploitation, parameter adaptation, boundary handling, fitness evaluation, selection/replacement, workflow).
+  - `backend/engine/comparator.py`: Compares two papers across equations, operators, and all 12 structural dimensions.
+  - `backend/engine/similarity.py`: Computes configurable weighted similarity (default: 30% equation, 25% update rule, 20% search mechanism, 10% operators, 10% parameter strategy, 5% workflow) and reduces confidence when extraction is incomplete.
+  - `backend/engine/novelty.py`: Assigns evidence-based classifications (`Potentially Equivalent`, `Highly Similar`, `Structurally Similar`, `Partially Novel`, `Potentially Novel`, `Insufficient Evidence`).
+- **Database (`MySQL 8.0`)**: Relational schema (`users`, `research_papers`, `extracted_equations`, `algorithm_features`, `analysis_results`, `comparison_history`) managed via SQLAlchemy and Alembic migrations (`backend/alembic/`).
 
-### Installation & Launch
+---
+
+## 2. Prerequisites & Installation
+
+- **Node.js** v18+ and **npm**
+- **Python** 3.10+
+- **MySQL Server** 8.0+
+- *(Optional)* **Tesseract OCR** binary installed and on `PATH` for scanned/image-based PDF equation extraction.
+
+### Backend Setup
 
 ```bash
-# 1. Navigate to the project directory
-cd "nexus-dashboard"
+# Activate virtual environment
+backend\.venv\Scripts\activate  # Windows
+# source backend/.venv/bin/activate  # Linux/macOS
 
-# 2. Install dependencies
+# Install Python dependencies
+pip install -r backend/requirements.txt
+```
+
+### Frontend Setup
+
+```bash
 npm install
+```
 
-# 3. Start the local development server
+---
+
+## 3. MySQL & Environment Configuration
+
+1. Create the MySQL database:
+   ```sql
+   CREATE DATABASE metaequiv CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+   ```
+
+2. Configure environment variables in `.env` (at project root):
+   ```env
+   VITE_API_BASE_URL=
+   DATABASE_URL=mysql+pymysql://<username>:<password>@127.0.0.1:3306/metaequiv
+   JWT_SECRET_KEY=replace-with-a-strong-secret-key
+   ACCESS_TOKEN_EXPIRE_MINUTES=1440
+   ```
+
+3. Run Alembic database migrations:
+   ```bash
+   alembic upgrade head
+   ```
+   *(The FastAPI lifespan hook also runs `Base.metadata.create_all` and seeds the 34 reference algorithms into `research_papers` on startup.)*
+
+---
+
+## 4. Running the Application
+
+### Start Backend (FastAPI on port 8000)
+
+```bash
+backend\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+### Start Frontend (Vite on port 3000)
+
+```bash
 npm run dev
 ```
 
-Visit [http://localhost:3000](http://localhost:3000) in your browser.
+Vite proxies `/api/*` requests to `http://127.0.0.1:8000`.
 
 ---
 
-## 🛠 Tech Stack
+## 5. Key API Endpoints
 
-- **Framework**: [React 18](https://react.dev/) (Functional Components & Hooks)
-- **Language**: JavaScript (ES Modules, strictly no TypeScript as requested)
-- **Bundler / Build Tool**: [Vite](https://vitejs.dev/)
-- **Styling**: [Tailwind CSS](https://tailwindcss.com/)
-- **Routing**: [React Router v6](https://reactrouter.com/)
-- **Icons**: [Lucide React](https://lucide.dev/)
-
----
-
-## 📂 Project Structure
-
-```text
-src/
-├── assets/                    # Static assets & icons
-├── components/
-│   ├── common/                # Reusable UI component library
-│   │   ├── Badge.jsx          # Status pills & semantic tags with dot indicators
-│   │   ├── Button.jsx         # Buttons (primary, secondary, outline, ghost, danger, loading spinner)
-│   │   ├── Card.jsx           # Cards with headers, footers, and hover elevation
-│   │   ├── ConfirmationDialog.jsx # Specialized modal for dangerous actions
-│   │   ├── Dropdown.jsx       # Custom accessible select menu
-│   │   ├── Input.jsx          # Form inputs (text, email, password toggle, select, textarea)
-│   │   ├── Loader.jsx         # Full-screen & inline animated loading spinners
-│   │   ├── Modal.jsx          # Accessible dialog modals with backdrop blur & ESC dismiss
-│   │   ├── Pagination.jsx     # Pagination bar with page jumping & records count
-│   │   ├── SearchBar.jsx      # Debounced search bar with clear button & shortcut key
-│   │   ├── Skeleton.jsx       # Card & table row skeleton placeholders
-│   │   ├── Table.jsx          # Sortable data table with loading & empty states
-│   │   └── Toast.jsx          # Toast notification alerts
-│   └── layout/                # Layout components
-│       ├── MobileNav.jsx      # Slide-out drawer for tablet/mobile viewports
-│       ├── Navbar.jsx         # Sticky top header with notifications & profile dropdown
-│       ├── NotificationDropdown.jsx # Real-time notification menu with unread badges
-│       └── Sidebar.jsx        # Enterprise dark sidebar with active link indicators
-├── context/
-│   ├── AuthContext.jsx        # Global authentication state provider
-│   └── ToastContext.jsx       # Global toast notification queue
-├── data/
-│   └── mockData.js            # Initial mock dataset (users, KPIs, charts, activity logs)
-├── hooks/
-│   ├── useAuth.js             # Authentication consumer hook
-│   ├── useDebounce.js         # Input debouncing hook
-│   ├── useToast.js            # Toast alert trigger hook
-│   └── useUsers.js            # Dedicated hook encapsulating user state, filters, & mutations
-├── layouts/
-│   ├── AuthLayout.jsx         # Split-screen auth layout for Login & Register
-│   └── DashboardLayout.jsx    # Responsive application shell layout
-├── pages/
-│   ├── Analytics.jsx          # Conversion funnel, traffic breakdown & server health
-│   ├── Dashboard.jsx          # KPI metrics, revenue charts, activity log, transactions
-│   ├── Login.jsx              # Sign-in form with demo 1-click auto-fill
-│   ├── NotFound.jsx           # 404 error fallback page
-│   ├── Profile.jsx            # User profile, password management, notification toggles
-│   ├── Register.jsx           # Account creation with password confirmation & validation
-│   ├── Settings.jsx           # Workspace config, API key generator & cache management
-│   └── Users.jsx              # Full CRUD user management with search, filter, CSV export
-├── routes/
-│   ├── AppRoutes.jsx          # Route definitions
-│   └── ProtectedRoute.jsx     # Route authentication guard
-├── services/                  # Backend-Ready Service Layer
-│   ├── api.js                 # Central API client config (VITE_API_BASE_URL) & delay simulator
-│   ├── authService.js         # Auth handlers (login, register, logout, update profile)
-│   ├── dashboardService.js    # Statistics, charts, and activity feeds
-│   ├── settingsService.js     # Workspace parameters and developer API keys
-│   └── userService.js         # User CRUD, pagination, filtering, and CSV generation
-├── utils/
-│   ├── formatters.js          # Currency, date, numbers, and initials formatters
-│   ├── storage.js             # Safe localStorage abstraction for mock persistence
-│   └── validators.js          # Email, password, and required field validators
-├── App.jsx
-├── main.jsx
-└── index.css
-```
-
----
-
-## 🔌 Connecting a Real Backend Later
-
-The application is architected according to the strict flow:
-```text
-UI Component  ──>  Custom Hook  ──>  Service Layer  ──>  Mock Data (Now)
-                                                    ──>  Real Backend API (Later)
-```
-
-### Steps to Switch to a Real Backend:
-
-1. Open `.env` and specify your backend API URL:
-   ```env
-   VITE_API_BASE_URL=https://api.yourdomain.com/v1
-   ```
-
-2. In `src/services/api.js`, the `apiClient` (`get`, `post`, `put`, `delete`) already handles `Bearer` token injection and base URL resolution.
-
-3. Update the functions inside `src/services/userService.js`:
-   ```javascript
-   // Before (Mock):
-   export const getUsers = async (params) => {
-     await delay(300);
-     return mockFilteredUsers;
-   };
-
-   // After (Real API):
-   export const getUsers = async (params) => {
-     const query = new URLSearchParams(params).toString();
-     return apiClient.get(`/users?${query}`);
-   };
-   ```
-
-**Zero UI components need to be modified.**
-
----
-
-## 🌟 Pages & Key Features
-
-| Page | URL | Description |
+| Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| **Login** | `/login` | Email/password sign-in with live validation, demo auto-fill button, and session storage. |
-| **Register** | `/register` | Account onboarding with password strength validation and department selection. |
-| **Dashboard** | `/` or `/dashboard` | KPI stat cards, interactive SVG revenue chart, recent activities, and transaction table. |
-| **User Management** | `/users` | Paginated user table, debounced search, role/status filters, Add User modal, Edit User modal, Delete confirmation dialog, and CSV export. |
-| **Analytics** | `/analytics` | User conversion funnel, traffic channel breakdown, and global infrastructure health telemetry. |
-| **Profile** | `/profile` | Profile details editor, password updater with validation, and notification preference toggles. |
-| **Settings** | `/settings` | Workspace organization configuration, API keys generator/revoker, and client cache purge. |
-| **404 Page** | `*` | Graceful fallback route with return navigation. |
+| `POST` | `/api/auth/register` | Register institutional user (bcrypt + JWT) |
+| `POST` | `/api/auth/login` | Authenticate user and issue JWT |
+| `POST` | `/api/auth/guest` | Start read-only guest session |
+| `GET` | `/api/auth/me` | Get current authenticated user |
+| `POST` | `/api/algorithms/validate-file` | Validate whether a document describes a metaheuristic |
+| `POST` | `/api/papers/upload` | Upload PDF/DOCX/TXT, extract equations, normalize with SymPy, extract features, persist in MySQL |
+| `POST` | `/api/papers/manual` | Create paper from manually entered equations |
+| `GET` | `/api/papers/references` | List indexed reference metaheuristics |
+| `PUT` | `/api/papers/{id}/equations` | Re-parse edited equations with SymPy |
+| `POST` | `/api/analysis/compare` | Compare Paper A against Paper B or reference algorithms with configurable weights |
+| `GET` | `/api/analysis/results/{report_code}` | Retrieve persisted comparison & novelty report |
+| `PATCH` | `/api/analysis/results/{report_code}` | Save researcher review notes |
+| `GET` | `/api/analysis/history` | List persisted analysis history |
+| `GET` | `/api/dashboard/overview` | Live MySQL dashboard statistics and recent analyses |
 
 ---
 
-## 🛡️ Form Validation & Interactive States
+## 6. Mathematical Comparison Methodology
 
-- **Validation**: All forms include client-side validation for required fields, email formatting, and password constraints.
-- **States**: Buttons and forms display loading spinners during simulated network delay and disable interactive elements to prevent duplicate submissions.
-- **Toasts**: Instant feedback upon create, edit, delete, export, or login actions.
-- **Data Persistence**: Changes made to users, profile, settings, and API keys are stored in `localStorage` so they persist through browser refreshes.
+1. **Extraction**: PyMuPDF extracts text blocks, LaTeX environments, inline `$...$`, and plain-text/Unicode update equations while preserving numbering and context.
+2. **Canonical Normalization**: SymPy parses each equation and normalizes state variables (`x(t+1)`, `y(t+1)` -> `S_0_next`; `x(t)`, `y(t)` -> `S_0`) and parameters (`alpha`, `beta` -> `P_0`).
+3. **Algebraic Equivalence**: Two equations are equivalent if `sympy.simplify(rhs_a - rhs_b) == 0` under canonical normalization or role-consistent symbol bijection.
+4. **Structural & Weighted Scoring**: Combines equation similarity (30%), update rule (25%), search mechanism (20%), operators (10%), parameter strategy (10%), and workflow (5%).
+
+---
+
+## 7. Testing
+
+```bash
+backend\.venv\Scripts\python.exe -m pytest -v backend/test_validator.py backend/test_engine_and_api.py
+npm run build
+```
+
+---
+
+## 8. Known Limitations
+
+- **Scanned PDFs**: OCR fallback relies on the external `tesseract` binary (`pytesseract`). If Tesseract is not installed on the host, scanned/image-only PDFs report `incomplete_ocr_unavailable` and reduced confidence rather than fabricating equations.
+- **Complex Multi-Line Pseudocode**: Some papers express update rules only in algorithmic pseudocode blocks or custom notation that may require manual review/editing in the Equation Representation step.
+- **Global Novelty**: A `Potentially Novel` verdict indicates distinction relative to the compared papers and indexed reference library, not exhaustive proof across all unpublished or unindexed literature.

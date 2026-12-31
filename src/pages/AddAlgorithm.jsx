@@ -1,12 +1,10 @@
 import React, { useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Upload, FileText, X, Plus, Check, AlertCircle, CheckCircle2, Loader2, ArrowRight } from 'lucide-react';
+import { Upload, FileText, X, Check, AlertCircle, CheckCircle2, Loader2, ArrowRight } from 'lucide-react';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
-import Badge from '../components/ui/Badge';
-import { currentAlgorithm } from '../data/algorithms';
-import { useAuth } from '../hooks/useAuth';
 import { algorithmService } from '../services/algorithmService';
+import { useAnalysis } from '../context/AnalysisContext';
 
 const formatFileSize = (bytes) => {
   if (!bytes || bytes === 0) return '0 B';
@@ -18,31 +16,39 @@ const formatFileSize = (bytes) => {
 
 export const AddAlgorithm = () => {
   const navigate = useNavigate();
-  const { isGuest } = useAuth();
+  const { setPaperA, setPaperB, targetRefs, setTargetRefs } = useAnalysis();
   const fileInputRef = useRef(null);
+  const fileBInputRef = useRef(null);
 
   const [form, setForm] = useState({
-    name: currentAlgorithm.name,
-    shortCode: currentAlgorithm.shortCode,
-    category: currentAlgorithm.inspirationCategory,
-    description: currentAlgorithm.description,
-    equations: currentAlgorithm.rawEquations.join('\n'),
-    iterationScheme: 'Iterative'
+    name: '',
+    shortCode: '',
+    category: 'Swarm-based',
+    description: '',
+    equations: '',
+    iterationScheme: 'Iterative',
   });
 
-  const [comparedRefs, setComparedRefs] = useState(['PSO', 'GWO', 'WOA']);
+  const [comparedRefs, setComparedRefs] = useState(targetRefs || ['PSO', 'GWO', 'WOA']);
   const [newRefInput, setNewRefInput] = useState('');
 
-  // File upload & validation state
+  // Paper A upload & validation state
   const [selectedFile, setSelectedFile] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isValidating, setIsValidating] = useState(false);
   const [validationResult, setValidationResult] = useState(null);
 
+  // Optional Paper B upload state (for Paper A vs Paper B direct comparison)
+  const [selectedFileB, setSelectedFileB] = useState(null);
+
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+
   const handleFileSelect = (file) => {
     if (!file) return;
     setSelectedFile(file);
     setValidationResult(null);
+    setSubmitError('');
   };
 
   const handleDragOver = (e) => {
@@ -69,9 +75,7 @@ export const AddAlgorithm = () => {
   const handleRemoveFile = () => {
     setSelectedFile(null);
     setValidationResult(null);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
-    }
+    if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   const handleValidate = async () => {
@@ -80,13 +84,20 @@ export const AddAlgorithm = () => {
     try {
       const result = await algorithmService.validateFile(selectedFile);
       setValidationResult(result);
-      if (result.accepted && result.detected_algorithms && result.detected_algorithms.length > 0) {
-        // If detected, optionally assist the user with the algorithm name
+      if (result.accepted && result.detected_algorithms?.length > 0) {
         const detected = result.detected_algorithms[0];
-        if (detected && detected !== "Nature-Inspired Metaheuristic Optimizer") {
+        if (detected && detected !== 'Nature-Inspired Metaheuristic Optimizer' && !form.name) {
           setForm((prev) => ({
             ...prev,
-            name: detected
+            name: detected,
+            shortCode:
+              prev.shortCode ||
+              detected
+                .split(/\s+/)
+                .map((w) => w[0])
+                .join('')
+                .toUpperCase()
+                .slice(0, 8),
           }));
         }
       }
@@ -97,23 +108,17 @@ export const AddAlgorithm = () => {
         detected_algorithms: [],
         reason: err.message || 'An unexpected error occurred during validation.',
         evidence: [],
-        extracted_text_length: 0
+        extracted_text_length: 0,
       });
     } finally {
       setIsValidating(false);
     }
   };
 
-  const handleSaveDraft = () => {
-    if (isGuest) {
-      alert('Guest sessions cannot save analyses to history. Please sign in with an institutional account.');
-      return;
-    }
-    alert('Draft saved to local workspace.');
-  };
-
   const handleRemoveRef = (refCode) => {
-    setComparedRefs((prev) => prev.filter((r) => r !== refCode));
+    const next = comparedRefs.filter((r) => r !== refCode);
+    setComparedRefs(next);
+    setTargetRefs(next);
   };
 
   const handleAddRef = (e) => {
@@ -121,14 +126,75 @@ export const AddAlgorithm = () => {
       e.preventDefault();
       const code = newRefInput.trim().toUpperCase();
       if (!comparedRefs.includes(code)) {
-        setComparedRefs([...comparedRefs, code]);
+        const next = [...comparedRefs, code];
+        setComparedRefs(next);
+        setTargetRefs(next);
       }
       setNewRefInput('');
     }
   };
 
-  const handleAnalyze = () => {
-    navigate('/analysis/equations');
+  const handleAnalyze = async () => {
+    setSubmitError('');
+    const eqLines = form.equations
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    if (!selectedFile && eqLines.length === 0) {
+      setSubmitError('Please upload a research paper (PDF, DOCX, TXT) or enter at least one update equation.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      let resA;
+      if (selectedFile) {
+        resA = await algorithmService.uploadPaper(selectedFile, {
+          title: form.name.trim() || undefined,
+          shortCode: form.shortCode.trim() || undefined,
+          category: form.category,
+          description: form.description.trim() || undefined,
+          manualEquations: form.equations.trim() || undefined,
+        });
+      } else {
+        const title = form.name.trim() || 'Submitted Algorithm';
+        const code =
+          form.shortCode.trim() ||
+          title
+            .split(/\s+/)
+            .map((w) => w[0])
+            .join('')
+            .toUpperCase()
+            .slice(0, 8) ||
+          'ALG';
+        resA = await algorithmService.createManualPaper({
+          title,
+          short_code: code,
+          category: form.category,
+          description: form.description.trim() || undefined,
+          equations: eqLines,
+        });
+      }
+
+      setPaperA(resA.paper);
+      setTargetRefs(comparedRefs);
+
+      if (selectedFileB) {
+        const resB = await algorithmService.uploadPaper(selectedFileB, {
+          category: form.category,
+        });
+        setPaperB(resB.paper);
+      } else {
+        setPaperB(null);
+      }
+
+      navigate('/analysis/equations');
+    } catch (err) {
+      setSubmitError(err.message || 'Failed to process algorithm document.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -140,26 +206,23 @@ export const AddAlgorithm = () => {
             Add an algorithm
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Describe the algorithm and paste its update equations. Upload the source paper if you
-            have one — equations can be extracted from it.
+            Upload a research paper (PDF, DOCX, TXT) or paste update equations. Equations and structural features are extracted on the backend.
           </p>
         </div>
-
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={handleSaveDraft}
-        >
-          Save draft
-        </Button>
       </div>
+
+      {submitError && (
+        <div className="flex items-start gap-2 p-3 rounded-md bg-rose-50 border border-rose-200 text-xs text-rose-800">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+          <span>{submitError}</span>
+        </div>
+      )}
 
       {/* Two Column Form */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Column: Algorithm Specs (approx 7 cols) */}
+        {/* Left Column: Algorithm Specs */}
         <div className="lg:col-span-7 space-y-4">
           <Card bodyClassName="p-5 space-y-4">
-            {/* Algorithm Name */}
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Algorithm name
@@ -168,11 +231,11 @@ export const AddAlgorithm = () => {
                 type="text"
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
+                placeholder="e.g., Modified Particle Swarm Optimization"
                 className="w-full px-3 py-2 text-xs sm:text-sm text-slate-800 bg-white border border-slate-300 rounded-md focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
               />
             </div>
 
-            {/* Short code & Inspiration Category */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -182,6 +245,7 @@ export const AddAlgorithm = () => {
                   type="text"
                   value={form.shortCode}
                   onChange={(e) => setForm({ ...form, shortCode: e.target.value })}
+                  placeholder="e.g., MPSO"
                   className="w-full px-3 py-2 text-xs sm:text-sm font-mono text-slate-800 bg-white border border-slate-300 rounded-md focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
               </div>
@@ -204,7 +268,6 @@ export const AddAlgorithm = () => {
               </div>
             </div>
 
-            {/* Description */}
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Description
@@ -213,6 +276,7 @@ export const AddAlgorithm = () => {
                 rows={3}
                 value={form.description}
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
+                placeholder="Optional plain-language summary of the algorithm..."
                 className="w-full px-3 py-2 text-xs sm:text-sm text-slate-800 bg-white border border-slate-300 rounded-md focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 leading-relaxed"
               />
               <p className="text-[11px] text-slate-400 mt-1">
@@ -220,23 +284,22 @@ export const AddAlgorithm = () => {
               </p>
             </div>
 
-            {/* Mathematical update equations */}
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Mathematical update equations
+                Mathematical update equations (optional if uploading PDF)
               </label>
               <textarea
                 rows={4}
                 value={form.equations}
                 onChange={(e) => setForm({ ...form, equations: e.target.value })}
+                placeholder={"v_i(t+1) = w*v_i(t) + c_1*r_1*(p_i - x_i(t)) + c_2*r_2*(g - x_i(t))\nx_i(t+1) = x_i(t) + v_i(t+1)"}
                 className="w-full px-3 py-2.5 font-mono text-xs text-slate-800 bg-slate-50 border border-slate-300 rounded-md focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 leading-relaxed"
               />
               <p className="text-[11px] text-slate-400 mt-1">
-                One equation per line. LaTeX is accepted. Use standard symbols — the parser resolves aliases in the next step.
+                One equation per line. LaTeX is accepted. SymPy parses and normalizes variables in the next step.
               </p>
             </div>
 
-            {/* Iteration Scheme */}
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-2">
                 Iteration scheme
@@ -261,20 +324,18 @@ export const AddAlgorithm = () => {
           </Card>
         </div>
 
-        {/* Right Column: Source Paper & Comparison Targets (approx 5 cols) */}
+        {/* Right Column: Source Paper & Comparison Targets */}
         <div className="lg:col-span-5 space-y-5">
-          {/* Upload Algorithm Document Card */}
           <Card bodyClassName="p-4 sm:p-5 space-y-4">
             <div>
               <h2 className="text-sm font-bold tracking-tight text-slate-900">
-                Upload Algorithm Document
+                Upload Algorithm Document (Paper A)
               </h2>
               <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
                 Upload a research paper containing a nature-inspired metaheuristic optimization algorithm.
               </p>
             </div>
 
-            {/* Drag & Drop Area */}
             <div
               onDragOver={handleDragOver}
               onDragLeave={handleDragLeave}
@@ -290,9 +351,7 @@ export const AddAlgorithm = () => {
                 type="file"
                 ref={fileInputRef}
                 onChange={(e) => {
-                  if (e.target.files && e.target.files[0]) {
-                    handleFileSelect(e.target.files[0]);
-                  }
+                  if (e.target.files && e.target.files[0]) handleFileSelect(e.target.files[0]);
                 }}
                 accept=".pdf,.docx,.txt"
                 className="hidden"
@@ -313,7 +372,6 @@ export const AddAlgorithm = () => {
               </p>
             </div>
 
-            {/* Selected File Details & Validation Action */}
             {selectedFile && (
               <div className="space-y-3">
                 <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50 border border-slate-200">
@@ -336,7 +394,7 @@ export const AddAlgorithm = () => {
                       e.stopPropagation();
                       handleRemoveFile();
                     }}
-                    disabled={isValidating}
+                    disabled={isValidating || isSubmitting}
                     className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-slate-200/60 transition-colors"
                     title="Remove selected file"
                   >
@@ -347,7 +405,7 @@ export const AddAlgorithm = () => {
                 {!validationResult && (
                   <Button
                     type="button"
-                    variant="primary"
+                    variant="outline"
                     size="sm"
                     onClick={handleValidate}
                     disabled={isValidating}
@@ -369,37 +427,29 @@ export const AddAlgorithm = () => {
               </div>
             )}
 
-            {/* Validation Result Display */}
             {validationResult && (
               <div className="space-y-3">
                 {validationResult.accepted ? (
-                  /* Accepted Result Panel */
-                  <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-4 space-y-3 animate-in fade-in duration-200">
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-4 space-y-3">
                     <div className="flex items-start gap-2.5">
                       <div className="p-1 rounded-full bg-emerald-100 text-emerald-700 mt-0.5 shrink-0">
                         <Check className="w-4 h-4 stroke-[2.5]" />
                       </div>
                       <div className="space-y-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs font-bold text-emerald-950">
-                            File Accepted
-                          </span>
+                          <span className="text-xs font-bold text-emerald-950">File Accepted</span>
                           <span className="px-2 py-0.5 text-[10px] font-semibold bg-emerald-200/80 text-emerald-800 rounded">
                             Verified Metaheuristic
                           </span>
                         </div>
-                        <p className="text-xs text-emerald-800 leading-relaxed font-normal">
-                          This document appears to contain a nature-inspired metaheuristic optimization algorithm and is eligible for further analysis.
+                        <p className="text-xs text-emerald-800 leading-relaxed">
+                          {validationResult.reason}
                         </p>
                       </div>
                     </div>
 
                     <div className="text-[11px] text-slate-700 space-y-1.5 pt-2 border-t border-emerald-200/70">
-                      <div>
-                        <span className="font-semibold text-slate-900">Filename: </span>
-                        <span className="font-mono text-slate-700">{validationResult.filename}</span>
-                      </div>
-                      {validationResult.detected_algorithms && validationResult.detected_algorithms.length > 0 && (
+                      {validationResult.detected_algorithms?.length > 0 && (
                         <div>
                           <span className="font-semibold text-slate-900">Detected algorithm: </span>
                           <span className="font-medium text-emerald-900">
@@ -411,86 +461,33 @@ export const AddAlgorithm = () => {
                         <span className="font-semibold text-slate-900">Extracted text length: </span>
                         <span>{validationResult.extracted_text_length.toLocaleString()} characters</span>
                       </div>
-                      {validationResult.evidence && validationResult.evidence.length > 0 && (
-                        <div className="space-y-1 pt-1">
-                          <span className="font-semibold text-slate-900 block">Acceptance evidence:</span>
-                          <ul className="list-disc list-inside space-y-0.5 text-slate-600 pl-0.5">
-                            {validationResult.evidence.map((item, idx) => (
-                              <li key={idx} className="leading-tight">{item}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
                     </div>
 
-                    <div className="pt-2 flex items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="primary"
-                        size="sm"
-                        onClick={handleAnalyze}
-                        className="w-full flex items-center justify-center gap-1.5 font-semibold shadow-xs"
-                      >
-                        <span>Continue to Algorithm Analysis</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={handleRemoveFile}
-                        className="shrink-0 text-slate-600"
-                        title="Upload a different document"
-                      >
-                        Change
-                      </Button>
-                    </div>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      disabled={isSubmitting}
+                      onClick={handleAnalyze}
+                      className="w-full flex items-center justify-center gap-1.5 font-semibold"
+                    >
+                      {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                      <span>Continue to Algorithm Analysis</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </Button>
                   </div>
                 ) : (
-                  /* Rejected Result Panel */
-                  <div className="rounded-lg border border-rose-200 bg-rose-50/70 p-4 space-y-3 animate-in fade-in duration-200">
+                  <div className="rounded-lg border border-rose-200 bg-rose-50/70 p-4 space-y-3">
                     <div className="flex items-start gap-2.5">
                       <div className="p-1 rounded-full bg-rose-100 text-rose-700 mt-0.5 shrink-0">
                         <AlertCircle className="w-4 h-4 stroke-[2.5]" />
                       </div>
                       <div className="space-y-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs font-bold text-rose-950">
-                            File Rejected
-                          </span>
-                          <span className="px-2 py-0.5 text-[10px] font-semibold bg-rose-200/80 text-rose-800 rounded">
-                            Validation Rejected
-                          </span>
-                        </div>
+                        <span className="text-xs font-bold text-rose-950 block">File Rejected</span>
                         <p className="text-xs text-rose-800 leading-relaxed font-medium">
                           {validationResult.reason}
                         </p>
                       </div>
-                    </div>
-
-                    <div className="text-[11px] text-slate-700 space-y-1 pt-2 border-t border-rose-200/70">
-                      <div>
-                        <span className="font-semibold text-slate-900">Filename: </span>
-                        <span className="font-mono text-slate-700">{validationResult.filename}</span>
-                      </div>
-                      {validationResult.extracted_text_length > 0 && (
-                        <div>
-                          <span className="font-semibold text-slate-900">Extracted characters: </span>
-                          <span>{validationResult.extracted_text_length.toLocaleString()}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="pt-1">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={handleRemoveFile}
-                        className="w-full text-slate-700 hover:bg-slate-100 font-medium"
-                      >
-                        Select Another File
-                      </Button>
                     </div>
                   </div>
                 )}
@@ -498,7 +495,7 @@ export const AddAlgorithm = () => {
             )}
           </Card>
 
-          {/* Compare Against Card */}
+          {/* Compare Against Card (References OR Optional Paper B) */}
           <Card title="Compare against" bodyClassName="p-4 space-y-3">
             <div className="flex flex-wrap items-center gap-1.5">
               {comparedRefs.map((refCode) => (
@@ -524,28 +521,62 @@ export const AddAlgorithm = () => {
                 value={newRefInput}
                 onChange={(e) => setNewRefInput(e.target.value)}
                 onKeyDown={handleAddRef}
-                placeholder="Add another reference algorithm..."
+                placeholder="Add reference code (e.g. DE, FA, SCA) and press Enter..."
                 className="w-full px-3 py-1.5 text-xs text-slate-800 bg-white border border-slate-200 rounded-md focus:border-blue-500 focus:outline-none"
               />
-              <p className="text-[11px] text-slate-400 mt-1">
-                Leave empty to compare against the full reference library.
-              </p>
+            </div>
+
+            <div className="pt-2 border-t border-slate-100">
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1.5">
+                Or upload Paper B for direct Paper A vs Paper B comparison (optional)
+              </label>
+              <input
+                type="file"
+                ref={fileBInputRef}
+                onChange={(e) => setSelectedFileB(e.target.files?.[0] || null)}
+                accept=".pdf,.docx,.txt"
+                className="hidden"
+              />
+              {selectedFileB ? (
+                <div className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-200 text-xs">
+                  <span className="truncate font-medium text-slate-800">{selectedFileB.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedFileB(null);
+                      if (fileBInputRef.current) fileBInputRef.current.value = '';
+                    }}
+                    className="text-slate-400 hover:text-rose-600 ml-2"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => fileBInputRef.current?.click()}
+                >
+                  Select Paper B (PDF / DOCX / TXT)
+                </Button>
+              )}
             </div>
           </Card>
 
-          {/* Action Button */}
           <div className="pt-2">
             <Button
               variant="primary"
               size="lg"
+              disabled={isSubmitting}
               onClick={handleAnalyze}
-              className="w-full font-semibold"
+              className="w-full font-semibold flex items-center justify-center gap-2"
             >
-              Analyze algorithm
+              {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+              <span>{isSubmitting ? 'Extracting & Normalizing...' : 'Analyze algorithm'}</span>
             </Button>
             <p className="text-[11px] text-slate-400 text-center mt-2 leading-tight">
-              Analysis parses the equations, extracts structural features, and runs symbolic
-              comparison. It does not execute or benchmark the algorithm.
+              Analysis extracts equations, normalizes symbols with SymPy, extracts 12 structural features, and persists results in MySQL.
             </p>
           </div>
         </div>

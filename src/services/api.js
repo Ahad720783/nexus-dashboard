@@ -1,94 +1,105 @@
-/**
- * Central API Client Configuration
- *
- * Designed to be BACKEND-READY.
- * Currently simulates network latency with mock data.
- * To connect to a live backend in the future:
- * 1. Define VITE_API_BASE_URL in .env (e.g., https://api.nexus.io/v1)
- * 2. Set isMockMode = false or switch service functions to use apiClient.get/post directly.
- */
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "";
+const getAuthHeaders = () => {
+  const token = localStorage.getItem('nexus_auth_token');
+  return token ? { Authorization: `Bearer ${token}` } : {};
+};
 
-export const isMockMode = !API_BASE_URL;
+async function handleResponse(response) {
+  if (!response.ok) {
+    let message = `HTTP Error: ${response.status}`;
+    try {
+      const data = await response.json();
+      if (data && data.detail) {
+        message = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail);
+      }
+    } catch (_) {
+      // ignore JSON parse failure
+    }
+    throw new Error(message);
+  }
+  return response.json();
+}
 
-/**
- * Simulates network latency for realistic loading states
- */
-export const delay = (ms = 250) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/**
- * Standardized HTTP request client
- * Ready for future backend connection
- */
 export const apiClient = {
   async get(endpoint, options = {}) {
-    if (isMockMode) {
-      throw new Error(`Mock mode active. Use service handlers for endpoint: ${endpoint}`);
-    }
     const response = await fetch(`${API_BASE_URL}${endpoint}`, {
       method: 'GET',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${localStorage.getItem('nexus_auth_token') || ''}`,
+        ...getAuthHeaders(),
         ...options.headers,
       },
       ...options,
     });
-    if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
-    return response.json();
+    return handleResponse(response);
   },
 
   async post(endpoint, body, options = {}) {
-    if (isMockMode) {
-      throw new Error(`Mock mode active. Use service handlers for endpoint: ${endpoint}`);
-    }
     const response = await fetch(`${API_BASE_URL}${endpoint}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${localStorage.getItem('nexus_auth_token') || ''}`,
+        ...getAuthHeaders(),
         ...options.headers,
       },
       body: JSON.stringify(body),
       ...options,
     });
-    if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
-    return response.json();
+    return handleResponse(response);
   },
 
   async put(endpoint, body, options = {}) {
-    if (isMockMode) {
-      throw new Error(`Mock mode active. Use service handlers for endpoint: ${endpoint}`);
-    }
     const response = await fetch(`${API_BASE_URL}${endpoint}`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${localStorage.getItem('nexus_auth_token') || ''}`,
+        ...getAuthHeaders(),
         ...options.headers,
       },
       body: JSON.stringify(body),
       ...options,
     });
-    if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
-    return response.json();
+    return handleResponse(response);
+  },
+
+  async patch(endpoint, body, options = {}) {
+    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders(),
+        ...options.headers,
+      },
+      body: JSON.stringify(body),
+      ...options,
+    });
+    return handleResponse(response);
   },
 
   async delete(endpoint, options = {}) {
-    if (isMockMode) {
-      throw new Error(`Mock mode active. Use service handlers for endpoint: ${endpoint}`);
-    }
     const response = await fetch(`${API_BASE_URL}${endpoint}`, {
       method: 'DELETE',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${localStorage.getItem('nexus_auth_token') || ''}`,
+        ...getAuthHeaders(),
         ...options.headers,
       },
       ...options,
     });
-    if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
-    return response.json();
+    return handleResponse(response);
+  },
+
+  async upload(endpoint, formData, options = {}) {
+    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+      method: 'POST',
+      headers: {
+        ...getAuthHeaders(),
+        ...options.headers,
+      },
+      body: formData,
+      ...options,
+    });
+    return handleResponse(response);
   },
 };

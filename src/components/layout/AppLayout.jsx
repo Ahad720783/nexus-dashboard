@@ -3,10 +3,12 @@ import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import Topbar from './Topbar';
 import { X } from 'lucide-react';
+import { useAnalysis } from '../../context/AnalysisContext';
 
 export const AppLayout = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const location = useLocation();
+  const { paperA, latestAnalysis } = useAnalysis();
 
   const isAnalysisPage =
     location.pathname.includes('/analysis') ||
@@ -52,8 +54,14 @@ export const AppLayout = () => {
           {/* Analysis ID Footer Tag when applicable */}
           {isAnalysisPage && (
             <div className="mt-8 pt-4 border-t border-slate-200 text-xs font-mono text-slate-400 flex items-center justify-between">
-              <span>Analysis #A-0219 · MPSO</span>
-              <span className="text-[11px] text-slate-400">MetaEquiv Engine v0.9</span>
+              <span>
+                {latestAnalysis?.report_code
+                  ? `Analysis #${latestAnalysis.report_code} · ${paperA?.short_code || ''}`
+                  : paperA?.short_code
+                  ? `Active Paper · ${paperA.short_code}`
+                  : 'MetaEquiv Analysis Workspace'}
+              </span>
+              <span className="text-[11px] text-slate-400">MetaEquiv Engine v2.0</span>
             </div>
           )}
         </main>

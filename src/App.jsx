@@ -2,6 +2,7 @@ import React from 'react';
 import { BrowserRouter } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
+import { AnalysisProvider } from './context/AnalysisContext';
 import AppRoutes from './routes/AppRoutes';
 
 function App() {
@@ -9,7 +10,9 @@ function App() {
     <BrowserRouter>
       <ToastProvider>
         <AuthProvider>
-          <AppRoutes />
+          <AnalysisProvider>
+            <AppRoutes />
+          </AnalysisProvider>
         </AuthProvider>
       </ToastProvider>
     </BrowserRouter>

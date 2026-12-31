@@ -10,21 +10,24 @@ import {
   FileText
 } from 'lucide-react';
 import { MetaEquivLogo } from '../../assets/MetaEquivLogo';
-
-const navItems = [
-  { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
-  { name: '+ Add algorithm', path: '/algorithms/new', icon: PlusCircle },
-  { name: 'Compare', path: '/compare', icon: GitCompare },
-  { name: 'Results', path: '/results/A-0219', icon: CheckSquare },
-];
-
-const libraryItems = [
-  { name: 'Reference algorithms', path: '/reference-algorithms', icon: BookOpen },
-  { name: 'History', path: '/history', icon: History },
-  { name: 'Reports', path: '/reports/A-0219', icon: FileText },
-];
+import { useAnalysis } from '../../context/AnalysisContext';
 
 export const Sidebar = ({ className = '', onItemClick }) => {
+  const { latestAnalysis } = useAnalysis();
+  const activeReportCode = latestAnalysis?.report_code || sessionStorage.getItem('metaequiv_latest_report_code');
+
+  const navItems = [
+    { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
+    { name: '+ Add algorithm', path: '/algorithms/new', icon: PlusCircle },
+    { name: 'Compare', path: '/compare', icon: GitCompare },
+    { name: 'Results', path: activeReportCode ? `/results/${activeReportCode}` : '/history', icon: CheckSquare },
+  ];
+
+  const libraryItems = [
+    { name: 'Reference algorithms', path: '/reference-algorithms', icon: BookOpen },
+    { name: 'History', path: '/history', icon: History },
+    { name: 'Reports', path: activeReportCode ? `/reports/${activeReportCode}` : '/history', icon: FileText },
+  ];
   return (
     <aside
       className={`flex flex-col h-full w-60 bg-[#121927] text-slate-300 border-r border-[#1e293b] select-none text-xs ${className}`}
