@@ -7,8 +7,8 @@ BACKEND_DIR = Path(__file__).resolve().parent
 ENV_FILE = BACKEND_DIR / ".env"
 
 # Explicitly load backend/.env so frontend root .env remains strictly separate.
-load_dotenv(dotenv_path=ENV_FILE, override=True)
-
+#load_dotenv(dotenv_path=ENV_FILE, override=True)
+load_dotenv(dotenv_path=ENV_FILE, override=False)
 _PLACEHOLDER_PASSWORDS = {
     "YOUR_URL_ENCODED_PASSWORD",
     "YOUR_MYSQL_PASSWORD",
